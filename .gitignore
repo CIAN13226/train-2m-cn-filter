@@ -5,3 +5,6 @@ derby.log
 __pycache__/
 .idea/
 *.pyc
+
+# 个人面试准备，不公开
+BI看板搭建/SQL面试清单_数据开发实习.md

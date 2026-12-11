@@ -72,9 +72,10 @@ def build_spark():
     b = (SparkSession.builder
          .appName("SFT-BI-DataPrep")
          .master("local[*]")
-         .config("spark.sql.shuffle.partitions", "8")     # 去重要 shuffle，别设太小
          .config("spark.sql.warehouse.dir", "./bi_warehouse")
          .config("spark.driver.memory", "4g")  # 给 driver 4GB 堆
+         # 去重要 shuffle，别设太小。早期这里写成 8，190 万条长文本全挤在 8 个 task 里，
+         # 写 Parquet 时直接 OOM；调到 64 后每个 task 的数据量降到 1/8。
          .config("spark.sql.shuffle.partitions", "64"))
     if jar:
         print(f"使用 JDBC 驱动: {os.path.abspath(jar)}")
@@ -167,9 +168,11 @@ def main():
 
     n_part = 64
     spark.conf.set("parquet.enable.dictionary", "false")  # 关掉文本列字典编码
+    # 必须 repartition 之后再写：上游分区只有 8，直接写会把 190 万条长文本压在 8 个 task 上。
+    # 注意这里只能写一次——曾经下面还多了一行 df_bi.write...parquet(args.out)，
+    # 它把这份重新分区的结果又覆盖回原分区数，等于上面的 repartition 白做了。
     df_bi.repartition(n_part).write.mode("overwrite").parquet(args.out)
-    print(f"[5/6] 写 parquet 备份: {args.out}")
-    (df_bi.write.mode("overwrite").parquet(args.out))
+    print(f"[5/6] 写 parquet 备份: {args.out}（{n_part} 个分区）")
 
     to_write = df_bi.select("cluster", "instruction", "output",
                             "output_len", "length_bucket",
